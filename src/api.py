@@ -1,33 +1,50 @@
 """FastAPI application for the LLM inference service."""
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+import logging
 
-from .metrics import get_metrics  # noqa: F401
-from .service import generate_response  # noqa: F401
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field, field_validator
+
+from .config import MAX_INPUT_LENGTH
+from .metrics import get_metrics
+from .service import generate_response
 
 app = FastAPI(title="LLMOps Assignment 3")
+logger = logging.getLogger(__name__)
 
 
 class PredictionRequest(BaseModel):
-    """Request body for model inference."""
+    """Bound and normalize input before expensive inference work."""
 
-    text: str
+    text: str = Field(min_length=1, max_length=MAX_INPUT_LENGTH)
+
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, value):
+        if not value.strip():
+            raise ValueError("text must not be blank")
+        return value.strip()
 
 
 @app.get("/health")
 def health():
-    # TODO: STUDENT IMPLEMENT
-    pass
+    """Report API liveness without downloading or loading model weights."""
+    return {"status": "ok"}
 
 
 @app.post("/predict")
 def predict(request: PredictionRequest):
-    # TODO: STUDENT IMPLEMENT
-    pass
+    try:
+        return generate_response(request.text)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Model inference failed")
+        raise HTTPException(
+            status_code=503, detail="Inference temporarily unavailable"
+        ) from exc
 
 
 @app.get("/metrics")
 def metrics():
-    # TODO: STUDENT IMPLEMENT
-    pass
+    return get_metrics()
